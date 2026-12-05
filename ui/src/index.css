@@ -1,0 +1,65 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: #f5f6f8;
+  color: #1f2430;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Visible focus ring for keyboard users across all interactive elements. */
+:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+@layer components {
+  .tb-input {
+    @apply w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent;
+  }
+
+  .tb-label {
+    @apply mb-1 block text-sm font-medium text-slate-700;
+  }
+
+  .tb-btn {
+    @apply inline-flex items-center justify-center gap-1.5 rounded px-3 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .tb-btn-primary {
+    @apply tb-btn bg-accent text-white hover:bg-accent-hover focus-visible:ring-accent;
+  }
+
+  .tb-btn-secondary {
+    @apply tb-btn border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus-visible:ring-slate-400;
+  }
+
+  .tb-btn-danger {
+    @apply tb-btn bg-red-600 text-white hover:bg-red-700 focus-visible:ring-red-500;
+  }
+
+  .tb-card {
+    @apply rounded-lg border border-slate-200 bg-white shadow-sm;
+  }
+
+  .tb-th {
+    @apply whitespace-nowrap px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500;
+  }
+
+  .tb-td {
+    @apply px-3 py-2 text-sm text-slate-700 align-top;
+  }
+}

@@ -1,0 +1,39 @@
+# TaskBwoy runner image (M4) — Playwright/Chromium browser executor.
+# Build from the repository root so the shared wire protocol is available:
+#   podman build -f runner/Containerfile -t taskbwoy-runner:<version> .
+# On a host where the runner egress firewall is already installed, the build
+# needs a public resolver (the firewall blocks the LAN DNS): add --dns=1.1.1.1.
+# Pin the resulting image by digest into [runner].image; tags are forbidden there.
+
+FROM python:3.12-slim
+
+# Non-root executor user. Pod-level keep-id maps this uid to the host taskbwoy user.
+RUN useradd --create-home --uid 1000 runner
+
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers \
+    PIP_NO_CACHE_DIR=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/opt/runner
+
+# Pinned Playwright; Chromium follows this exact Playwright release (M4 spike:
+# Playwright 1.63.0 → Chromium 153.0.8010.12). --with-deps installs the system
+# libraries Chromium needs. Browsers go to a world-readable shared path so the
+# non-root runner user can launch them.
+RUN pip install playwright==1.63.0
+RUN playwright install --with-deps chromium && chmod -R a+rX /opt/pw-browsers
+
+WORKDIR /opt/runner
+
+# The stdlib-only shared wire protocol, the executor entrypoint, and the browser
+# executor (Playwright) — not the Coordinator application.
+COPY wire/ /opt/runner/wire/
+COPY runner/entrypoint.py /opt/runner/entrypoint.py
+COPY runner/browser.py /opt/runner/browser.py
+# M8: the per-runner credential injector runs as a second container in the same pod
+# (entrypoint "injector"); it shares this image.
+COPY runner/injector.py /opt/runner/injector.py
+
+USER runner
+
+ENTRYPOINT ["python", "/opt/runner/entrypoint.py"]
+CMD ["executor"]

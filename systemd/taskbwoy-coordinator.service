@@ -1,0 +1,53 @@
+[Unit]
+Description=TaskBwoy Coordinator
+After=network-online.target
+Wants=network-online.target
+# M4: the runner egress-isolation firewall is loaded at boot by nftables.service
+# (it includes /etc/nftables.d/taskbwoy-runner-egress.nft). Order after it and
+# pull it in so the Coordinator cannot start — and therefore cannot spawn a
+# networked runner — during the boot window before the policy is in place. This
+# is the smallest correct relationship; the Coordinator never manages the
+# firewall itself (it has no CAP_NET_ADMIN).
+After=nftables.service
+Wants=nftables.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=taskbwoy
+Group=taskbwoy
+WorkingDirectory=/opt/taskbwoy
+ExecStart=/opt/taskbwoy/venv/bin/taskbwoy-coordinator
+# M3: best-effort external cleanup of TaskBwoy-labelled pods after the service
+# stops (no DB writes; next startup reconciles). Runs even on a failed start.
+ExecStopPost=/opt/taskbwoy/venv/bin/taskbwoy orphan-cleanup
+TimeoutStopSec=120
+Restart=on-failure
+# Exit code 78 (EX_CONFIG) means invalid configuration: do not restart-loop on it.
+# Real crashes and other fatal exits still restart.
+RestartPreventExitStatus=78
+RestartSec=5
+WatchdogSec=30
+RuntimeDirectory=taskbwoy
+RuntimeDirectoryMode=0700
+ProtectSystem=strict
+ReadWritePaths=/opt/taskbwoy
+PrivateTmp=true
+StandardOutput=journal
+StandardError=journal
+
+# Rootless Podman (M3) runs as the taskbwoy user. It needs HOME and cgroup
+# delegation for per-runner resource limits under cgroup v2. It also needs a
+# per-user runtime dir at /run/user/<taskbwoy-uid>; that is provided by enabling
+# lingering (`loginctl enable-linger taskbwoy`), and Podman locates it itself for
+# the invoking UID. The unit must NOT set XDG_RUNTIME_DIR: in a system service
+# the %U specifier is the service-manager UID (root=0), so it would wrongly point
+# Podman at /run/user/0 instead of the taskbwoy runtime dir.
+Environment=HOME=/opt/taskbwoy
+Delegate=yes
+
+# NoNewPrivileges is intentionally NOT set: rootless Podman relies on the setuid
+# newuidmap/newgidmap helpers. Containers run with no-new-privileges + cap-drop.
+
+[Install]
+WantedBy=multi-user.target

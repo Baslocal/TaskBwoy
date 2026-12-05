@@ -1,0 +1,24 @@
+# Example M7 skill manifest (docs/06 § M7). Summarize a web page's main content.
+#
+# It preauthorizes one target (so a task that selects this skill needs no operator
+# URL of its own), selects the operator-defined planner/verifier routes, adds a
+# download approval raise (additive — it never lowers the fixed Gate rules), presets
+# a bounded budget within the configured ceilings, and declares that the result must
+# carry a `summary` field (enforced deterministically before the model verifier).
+name: web_summarize
+version: 0.2.0
+description: Summarize a web page's main content.
+targets:                      # materialized as skill_preauthorized authorizations
+  - { label: "Example domain", origin: "https://example.com", path_prefix: "/" }
+routes:                       # must name routes defined in [models.routes]
+  planner: default
+  verifier: verify
+approval:
+  raise:                      # additive approval requirements (never a relaxation)
+    action_types: [download]
+    origins: ["https://example.com"]
+budget:                       # presets, clamped to [budget.ceilings]
+  max_wall_sec: 300
+  max_cost_micro_usd: 500000
+result:
+  required_fields: [summary]

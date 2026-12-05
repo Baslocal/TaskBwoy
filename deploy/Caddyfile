@@ -1,0 +1,40 @@
+# TaskBwoy ingress (M9). Caddy is the ONLY LAN listener; the Coordinator binds
+# loopback only and serves both the /v1 API and the static Web UI bundle
+# (ui/dist via [ui].static_dir), so Caddy is a pure TLS terminator + LAN access
+# gate + reverse proxy — the simplest frozen-permitted ingress (docs/02 § Caddy /
+# Ingress, docs/04 § Ingress). Caddy performs NO authentication; the Coordinator
+# authenticates every request, so audit events capture the operator (docs/02:181).
+#
+# Install: copy to /etc/caddy/Caddyfile and `systemctl restart caddy`. Override the
+# three values below with environment in the caddy unit if your deployment differs.
+#   TASKBWOY_SITE      the hostname operators use on the LAN (internal-CA cert name)
+#   TASKBWOY_UPSTREAM  the Coordinator's loopback bind (must equal [server].bind_port)
+#   TASKBWOY_LAN_CIDR  the internal network allowed to reach the UI
+#
+# Before enabling this ingress, verify auth enforcement and that `taskbwoy operator
+# init` has been run — the loopback Coordinator must never be exposed unauthenticated.
+
+{
+	# No admin API surface on the network.
+	admin off
+}
+
+https://{$TASKBWOY_SITE:taskbwoy.lan} {
+	# Default: Caddy's internal CA (`tls internal`). Install its root on operator
+	# devices once (docs/04 § Ingress). For an operator-supplied certificate,
+	# replace this line with:  tls /etc/caddy/taskbwoy.crt /etc/caddy/taskbwoy.key
+	tls internal
+
+	# LAN-only access: only the internal CIDR (and loopback, for on-host checks)
+	# may reach the app; every other source gets HTTP 403 from the real ingress.
+	@external not remote_ip 127.0.0.1/8 ::1 {$TASKBWOY_LAN_CIDR:192.168.0.0/24}
+	respond @external "forbidden" 403 {
+		close
+	}
+
+	encode gzip
+
+	# Everything else is reverse-proxied to the loopback Coordinator, which serves
+	# the authenticated /v1 API and the static SPA (with history-mode fallback).
+	reverse_proxy {$TASKBWOY_UPSTREAM:127.0.0.1:41245}
+}

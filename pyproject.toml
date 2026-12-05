@@ -1,0 +1,141 @@
+[project]
+name = "taskbwoy"
+version = "0.1.0"
+description = "TaskBwoy Coordinator — self-hosted single-operator browser-agent platform (M1 foundation)."
+requires-python = "==3.12.*"
+dependencies = [
+    "fastapi==0.115.6",
+    "uvicorn==0.34.0",
+    # Pydantic v2 (frozen decision: "Python 3.12 … Pydantic v2"). Pinned to 2.13.5
+    # rather than 2.14.0 because aiogram 3.x (the M10 Telegram SDK, below) caps
+    # pydantic < 2.14; 2.13.5 is the newest Pydantic v2 release that satisfies that
+    # cap, so the frozen "Pydantic v2" decision is preserved. The downgrade is a
+    # direct, validated consequence of the mandated aiogram dependency — the full
+    # regression suite passes unchanged on 2.13.5 (TaskBwoy uses only stable v2
+    # surface: BaseModel, ConfigDict(extra="forbid"), Field, field/model_validator).
+    "pydantic==2.13.5",
+    "litellm==1.104.2",
+    # M7 skills: parse operator-authored YAML skill manifests into the canonical
+    # JSON form that is hashed and stored. v1 problem: TOML (stdlib) is the config
+    # format, but skill manifests are a separate, operator-written document and YAML
+    # is the roadmap's manifest format (docs/06 § M7). Alternative considered: hand
+    # a JSON manifest (no dependency), rejected because the frozen roadmap specifies
+    # YAML and YAML is friendlier for hand-authoring. Maintenance cost: low — PyYAML
+    # is a stable, widely-used library already resolved in the lockfile (transitively
+    # via litellm) at this exact version, so pinning it direct adds no new resolution.
+    "pyyaml==6.0.3",
+    # M8 Credential Broker (D5 = libsodium secretbox file). The Broker encrypts its
+    # small credential store with authenticated encryption and computes TOTP codes.
+    # PyNaCl is the maintained Python binding to libsodium (bundled; no system lib)
+    # and provides nacl.secret.SecretBox (XSalsa20-Poly1305) exactly as D5 selects.
+    # Alternative considered: hand-rolled crypto — rejected (never implement
+    # primitives). Maintenance cost: low — one stable, security-maintained library.
+    "pynacl==1.5.0",
+    # M9 operator authentication (docs/03 § M9 operators.api_token_hash = argon2id).
+    # v1 problem: the operator API token must be stored as a slow, salted,
+    # memory-hard hash — argon2id is the frozen choice. argon2-cffi is the de-facto
+    # Python binding (bundled libargon2; ships py.typed). Alternatives considered:
+    # hand-rolled PBKDF2/scrypt via hashlib (rejected — argon2id is specified) and
+    # reusing PyNaCl (rejected — PyNaCl's pwhash is Argon2i/Argon2id via a different
+    # API but argon2-cffi is the maintained, typed, purpose-built library and keeps
+    # the Broker's PyNaCl surface minimal). Maintenance cost: low — one stable,
+    # widely-used, security-maintained library.
+    "argon2-cffi==23.1.0",
+    # M10 Telegram integration (docs/02 Decision Register: "aiogram | Mature async
+    # Telegram SDK"; docs/06 § M10). aiogram 3.x is the maintained async line, used for
+    # outbound long polling, the operator command set, notifications, and the D1 inline
+    # approval callbacks. v1 problem: a real, async Telegram Bot API client with
+    # long-poll update dispatch and inline keyboards, without hand-rolling the Bot API.
+    # Alternatives considered: raw aiohttp against the Bot API (rejected — re-implements
+    # update dispatch, retry/backoff, and callback plumbing the roadmap standardizes on
+    # aiogram) and aiogram 2.x (rejected — the legacy pydantic-v1 line, which is the only
+    # aiogram that coexists with pydantic 2.14.0). aiogram is reached ONLY through a
+    # lazily-imported production transport (app/telegram_transport.py): it is never
+    # imported at module load, so the default-off integration (no [telegram] section)
+    # needs it only when enabled, and the quality gates run without contacting Telegram.
+    # Maintenance cost: moderate — one actively maintained SDK; it caps pydantic < 2.14
+    # (hence the 2.13.5 pin above) and pulls aiofiles + magic-filter transitively.
+    "aiogram==3.31.0",
+]
+
+[project.scripts]
+taskbwoy-coordinator = "app.server:main"
+taskbwoy = "app.cli:main"
+taskbwoy-broker = "broker.server:main"
+
+[dependency-groups]
+dev = [
+    "pytest==8.3.4",
+    "pytest-asyncio==0.25.0",
+    "pytest-cov==6.0.0",
+    "httpx==0.28.1",
+    "ruff==0.8.6",
+    "mypy==1.14.1",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app", "wire", "broker"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "W", "N", "C4", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+# Domain errors are intentionally named by condition (TaskNotFound, …) under a
+# DomainError base, rather than each carrying an -Error suffix.
+"app/errors.py" = ["N818"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["app", "wire", "broker"]
+warn_unused_configs = true
+
+# LiteLLM (the M5 model gateway) ships no usable type stubs and is reached only
+# through the gateway's lazily-imported production transport; treat it as untyped.
+[[tool.mypy.overrides]]
+module = ["litellm", "litellm.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
+
+# PyYAML ships no bundled type stubs (types-PyYAML is a separate package not in the
+# dev group); the M7 skills module uses only yaml.safe_load / YAMLError. Treat it as
+# untyped rather than add a stubs dependency.
+[[tool.mypy.overrides]]
+module = ["yaml"]
+ignore_missing_imports = true
+
+# PyNaCl (M8 Broker encryption/TOTP) ships no complete type stubs; the Broker uses
+# a small, well-understood surface (SecretBox, random, CryptoError). Treat as untyped.
+[[tool.mypy.overrides]]
+module = ["nacl", "nacl.*"]
+ignore_missing_imports = true
+
+# aiogram (M10 Telegram) is reached only through the lazily-imported production
+# transport (app/telegram_transport.py); like litellm it is treated as untyped and
+# not followed, so the Telegram worker's own types are checked without coupling the
+# strict gate to aiogram internals (and mypy passes whether or not aiogram is installed).
+[[tool.mypy.overrides]]
+module = ["aiogram", "aiogram.*", "magic_filter", "aiofiles", "aiofiles.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.coverage.run]
+source = ["app", "wire", "broker"]
+omit = ["app/__main__.py"]
+
+[tool.coverage.report]
+show_missing = true

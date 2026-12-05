@@ -1,0 +1,33 @@
+#!/usr/sbin/nft -f
+# TaskBwoy M4 runner egress-isolation policy (operator-installed host setup).
+#
+# This is a TEMPLATE. `@TASKBWOY_UID@` is a placeholder for the host's taskbwoy
+# service-user uid (host-derived, NOT an architectural constant). Substitute it
+# at install time, e.g.:
+#
+#   sed "s/@TASKBWOY_UID@/$(id -u taskbwoy)/" deploy/taskbwoy-runner-egress.nft \
+#     | sudo tee /etc/nftables.d/taskbwoy-runner-egress.nft
+#
+# then make it reboot-persistent by including it from /etc/nftables.conf and
+# enabling nftables.service (see docs/04 § Runner Egress Isolation). It is loaded
+# as part of /etc/nftables.conf, so it defines only its own table and adds it
+# alongside any unrelated operator firewall.
+#
+# Rationale: rootless Podman egresses the runner's traffic through the
+# slirp4netns helper, which runs as the taskbwoy uid; the kernel sees it as
+# taskbwoy-owned OUTPUT. The policy permits public egress and drops loopback (as
+# non-lo), host/LAN, RFC1918, IPv4 link-local, CGNAT, and IPv6 link-local/ULA.
+table inet taskbwoy_runner_egress {
+	chain output {
+		type filter hook output priority filter; policy accept;
+		ip daddr 127.0.0.0/8 accept           # host loopback (Coordinator binds 127.0.0.1)
+		ip6 daddr ::1 accept
+		meta skuid @TASKBWOY_UID@ ip daddr 10.0.0.0/8 counter drop
+		meta skuid @TASKBWOY_UID@ ip daddr 172.16.0.0/12 counter drop
+		meta skuid @TASKBWOY_UID@ ip daddr 192.168.0.0/16 counter drop   # incl. the host's own LAN IP
+		meta skuid @TASKBWOY_UID@ ip daddr 169.254.0.0/16 counter drop
+		meta skuid @TASKBWOY_UID@ ip daddr 100.64.0.0/10 counter drop
+		meta skuid @TASKBWOY_UID@ ip6 daddr fe80::/10 counter drop
+		meta skuid @TASKBWOY_UID@ ip6 daddr fc00::/7 counter drop
+	}
+}
